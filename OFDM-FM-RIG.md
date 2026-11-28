@@ -51,7 +51,7 @@ From the session machine, in `tools/ofdm-fm/`:
 
 RSSI replies look like `q5064 -> b'.j08064-12419F\r.'`: the figure is tenths of dBm, so -124.1 dBm.
 
-Then the runs. Each script starts the listening end first under `timeout`, waits until it is up, runs the other end under `timeout`, samples RSSI and CPU, and waits for both to exit.
+Then the runs. Each script starts the listening end first under `timeout`, waits until it is up, runs the other end under `timeout`, samples CPU, and waits for both to exit. `pingrun.sh` also samples RSSI during the run; `ax25run.sh` does not.
 
 ```sh
 ./pingrun.sh s2 r2 r1 3          # radio2 listens, radio1 sends 3 pings
@@ -61,6 +61,20 @@ Then the runs. Each script starts the listening end first under `timeout`, waits
 ./pingrun.sh s5a r2 r1 10 200    # 10 pings of 200 bytes
 ```
 
+Variants, same arguments:
+
+- `ax25run-long.sh`: longer timeouts (answerer 360 s, caller 320 s) for transfers of 20000 bytes.
+- `pingrun-carrier.sh`, `ax25run-carrier.sh`: add `--carrier tait:<control port>` on both ends and make no RSSI reads. While a tool holds a radio's control port, nothing else may read RSSI from that radio: two programs on one serial port corrupt both.
+- `busy.py`: reads a pair of logs and lists each busy spell with whether anything was on the air.
+
+Things that change what a run shows:
+
+- **Every start of the tool has a false busy of about 6.5 s** (see Known faults). Nothing is sent in that time.
+- **The answering end runs until its timeout**, so an AX.25 run takes four to six minutes. Stations identify again after ten minutes, and a run that includes an identification (with its Morse) is much slower than one that does not. Note which runs identified. To force a cold start on purpose, delete `~/.local/state/pdn-ofdm/` on both Pis first.
+- **A busy spell that came to nothing ends with "Nothing came of the signal checked"**, not "Channel clear". Count both when measuring spells.
+- **To line a recording up with a log**, add the station's own transmit time before the point of interest: a recording leaves its own transmissions out. `lvl.py` runs on the session machine; pipe the WAV to it or copy the file back.
+- **RSSI replies may carry extra `p02...` lines.** They are the radio's carrier reports, switched on by the tool's `--carrier` (and by the old service before it) and held until the radio is power-cycled. Harmless; read the `j` line.
+
 Finish:
 
 ```sh
@@ -68,7 +82,7 @@ Finish:
 ./rig.sh status     # no pdn-ofdm processes, services inactive
 ```
 
-Logs and recordings land in `~/ofdm-bench/` on each Pi, named `<stamp>-<tag>-<r1|r2>-<what>.log` and `.wav`. Copy the logs back (they are small); leave the recordings on the Pis and list them (they are 2 to 22 MB each). The first session's logs are on the session machine in `/home/tf/ofdm-bench-logs/2026-11-28/`.
+Logs and recordings land in `~/ofdm-bench/` on each Pi, named `<stamp>-<tag>-<r1|r2>-<what>.log` and `.wav`. Copy the logs back (they are small); leave the recordings on the Pis and list them (they are 2 to 22 MB each). Logs of the first two sessions are on the session machine in `/home/tf/ofdm-bench-logs/2026-11-28/` and `2026-11-28b/`.
 
 `lvl.py WAV START FROM TO` prints the level of a recording every half second, which shows whether a carrier was on the air at a given time (a carrier quiets the hiss).
 
@@ -89,7 +103,7 @@ common: [--carrier tait:DEVICE] [--detail] [--log FILE] [--record FILE.wav]
 - Every line is stamped with UTC time, then the modem's own trace (the library's `docs/trace.md` lists every line). `--detail` adds the measurements and the reasons for each decision; use it on the bench.
 - `--record` writes the audio the modem received, 48 kHz mono. It leaves out the station's own transmit time, so a recording is shorter than the run.
 - The tool remembers when each callsign and device last identified, under `~/.local/state/pdn-ofdm/` on the Pi, and does not identify again within ten minutes. Delete the file to force a cold start.
-- `--carrier tait:<control port>` gives the modem the radio's own carrier indication. It asks the radio once to report carrier changes (a setting held in RAM, the same one the old service sent) and otherwise only listens. Not yet run on the hardware as of 28 November.
+- `--carrier tait:<control port>` gives the modem the radio's own carrier indication. It asks the radio once to report carrier changes (a setting held in RAM, the same one the old service sent) and otherwise only listens. First run on the hardware on 28 November (session 2): it works, and it cures the long false busy.
 
 ### Building and installing it
 
@@ -101,23 +115,29 @@ ssh tf@hyperv-gha 'export DOTNET_ROOT=/usr/lib/dotnet; cd /home/tf/bench-pub && 
 # then copy /home/tf/bench-pub/out/ to ~/pdn-ofdm/ on each Pi (through the session machine) and check: ~/pdn-ofdm/pdn-ofdm --help
 ```
 
-The build boxes are small and shared, and both run CI for pdn-soundmodem. Twice on 28 November too many test runs on `hyperv-gha` (7 GB) made the kernel kill a CI job. Before any build or test run there or on `studybox`: `free -g` shows at least 3 GB available, no other test run is in progress (`pgrep -u tf -fa "dotnet|Tests"`), one process at a time, and `dotnet build-server shutdown` afterwards. Long or memory-hungry runs (the library's gated tier, simulations) go to `studybox` with `-maxThreads 2`, never to `hyperv-gha`. Never stop a process by name pattern.
+The tool prints `pdn-ofdm <version>, M0LTE.OfdmFm <version>` as the first line of any command (not in `--help`): check it on each Pi after installing. At start-up it also sets the sound card's AGC off, which is the stored state already.
+
+The build boxes are small and shared, and both run CI for pdn-soundmodem. A CI job runs as another user, so `pgrep -u tf` does not show it: also look at `uptime` and `ps -eo user,args | grep -c "[R]unner.Worker"`, and use the other box if one is building. Twice on 28 November too many test runs on `hyperv-gha` (7 GB) made the kernel kill a CI job. Before any build or test run there or on `studybox`: `free -g` shows at least 3 GB available, no other test run is in progress (`pgrep -u tf -fa "dotnet|Tests"`), one process at a time, and `dotnet build-server shutdown` afterwards. Long or memory-hungry runs (the library's gated tier, simulations) go to `studybox` with `-maxThreads 2`, never to `hyperv-gha`. Never stop a process by name pattern.
 
 ## What a good run looks like
 
-From the first session (library 0.3.1, -78 dBm):
+From the first two sessions (28 November, libraries 0.3.1 and 0.3.2, -78 dBm):
 
 - From cold: identification burst (about 1.4 s), the callsign in Morse, then the first datagram at 0.25 kbit/s (about 2.2 s). The other station does the same before it answers, so the first ping takes 20 to 28 s.
 - The rate climbs over the first few bursts: 29.6, 54.9, then 62.2 kbit/s both ways.
 - Later pings: about 3 s round trip.
 - Signal figures of 36 to 40 dB on identification bursts and 30 to 33 dB on data.
 - A Pi's CPU: 7 to 18 percent of one core idle, 40 to 88 percent of one core in traffic. No "audio lost" lines.
-- Every ping answered.
+- Pings: all answered in session 1; in session 2 three of twenty were lost, each a single burst at the top rate that arrived strong and did not decode (packet-net/pdn-soundmodem#969). A lost ping is not resent and costs 60 s.
+- AX.25 `--get`: 2000 bytes at 0.4 to 1.3 kbit/s, 20000 bytes at about 3 kbit/s, on a link the modem rates at 62. Simulation gives 21. The difference is the faults below.
+- With `--carrier`: the tool names the control port, says "available" at the radio's first carrier edge (10 to 20 s in), then "Carrier from the radio: present" and "gone" around each of the other station's bursts.
 
 ## Known faults and traps
 
-- **False "channel busy" on open-squelch hiss.** With library 0.3.1 both stations often hold off for 19 to 30 s with nothing on air ("Channel busy: a signal is being checked"). It slows round trips and wrecks AX.25 throughput. Being fixed in the library (see the tracking issue in packet-net/pdn-soundmodem); check which library version the tool was built with before reading anything into slow runs.
-- **One 30 s stall** with "Channel busy: this station is sending" after the radio had unkeyed (session 1, run s4b). Under investigation with the above.
+- **False "channel busy" on open-squelch hiss (packet-net/pdn-soundmodem#961).** Library 0.3.1: both stations often held off for 19 to 30 s with nothing on air. Library 0.3.2 ended the scattered short holds but not the big one: about a second after the first data burst that follows an identification with Morse, both stations hold off for 22 to 24 s. With `--carrier` on both ends it does not happen. Runs with no identification do not have it. The ticket has the working hypothesis and the next steps.
+- **A false busy of about 6.5 s at every start**, with or without `--carrier`.
+- **Collisions without a carrier indication.** A station notices the other's key-up about 0.65 s after it starts by detection alone (0.01 s with `--carrier`), and can key into it in that time. Three bursts were lost that way in session 2.
+- **The top rate is marginal at this level** (packet-net/pdn-soundmodem#969).
 - **The capture clock wanders for some minutes after a board is plugged in or a Pi boots.** Check `uptime` before trusting a run.
 - **A board can drop off USB** (seen once, 15 November). `rig.sh status` shows a missing card.
 - **Path loss changes if a pad joint is disturbed.** A 14 dB hole on 17 November was a bad SMA joint. Read RSSI with the far radio keyed before blaming the modem.
