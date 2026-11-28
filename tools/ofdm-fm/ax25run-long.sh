@@ -1,5 +1,5 @@
 #!/bin/bash
-# ax25run.sh TAG ANSWERER CALLER BYTES
+# ax25run-long.sh TAG ANSWERER CALLER BYTES
 S=$(cat /tmp/ofdm-stamp); TAG=$1; A=$2; C=$3; B=$4
 declare -A H=([r1]=radio1 [r2]=radio2) SER=([r1]=20000005 [r2]=20000002) CALL=([r1]=M0LTE-1 [r2]=M0LTE-2)
 dev() { echo "--device plughw:CARD=Tait${SER[$1]},DEV=0 --ptt cm108:/dev/tait-ptt-${SER[$1]} --call ${CALL[$1]}"; }
