@@ -1,6 +1,6 @@
 # 6 m trial: Reading to Winchester
 
-Both ends are dedicated to the trial; settings may be changed freely. Nothing is transmitted without Tom's say-so until the first transmission has been agreed. Keep this file current as settings change.
+Both ends are dedicated to the trial; settings may be changed freely. Winchester may transmit as GB7WIN as the trial requires (Tom, 2026-11-29). Reading transmits only with Tom's say-so. Keep this file current as settings change.
 
 ## Reading (RDG)
 
@@ -19,6 +19,10 @@ Both ends are dedicated to the trial; settings may be changed freely. Nothing is
 - Mixer (stored with `alsactl store`): AGC off, Mic capture 12 (0 dB), Mic playback muted (it was at full volume, which fed received audio straight to the transmit output), Speaker 37 (100%, transmit level not yet set).
 - Receive audio, no signal: hiss about -33 dBFS rms.
 - Other services on the box (mosquitto, nginx, temps, watchdog) are left alone.
+
+## Independent receiver
+
+Wessex WebSDR, http://wessex.hopto.org:8070/ (6 m). Hears Winchester; may hear Reading. Use it to measure Winchester's transmit filter (a WebSDR's own audio filter must be measured out of the result) and as a third record of the trial.
 
 ## Receive audio response (from the hiss, level relative to 1 kHz)
 
