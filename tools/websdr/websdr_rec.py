@@ -386,6 +386,14 @@ def parse_args(argv=None):
             args.hi = dhi
     if args.lo >= args.hi:
         p.error("--lo must be less than --hi")
+    if mode == "FM":
+        # The page clamps the FM passband to +/-15 kHz. Anything narrower
+        # loses part of the sweep deviation and buries it in the noise, so
+        # the recorder never asks for less than the widest the page allows.
+        if args.lo > -15.0:
+            args.lo = -15.0
+        if args.hi < 15.0:
+            args.hi = 15.0
     if args.minutes <= 0:
         p.error("--minutes must be positive")
     args.mode = mode

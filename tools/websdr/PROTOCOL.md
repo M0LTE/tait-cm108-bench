@@ -28,6 +28,12 @@ Parameters:
   text names to these numbers.
 - `name`: client name. The recorder sends `websdr-rec`.
 
+The page's FM mode starts at -3 to 3 and its `updbw()` clamps the passband to
+-15 to 15. A narrower FM passband clips the sweep deviation: in a 12 s
+comparison the wide passband gave an audio spectral centroid swing of 667 Hz
+against 234 Hz for -3 to 3. The recorder therefore never asks for less than
+-15 to 15, and `--lo`/`--hi` narrower than that are widened.
+
 The server sends binary frames. There is no separate subscription message and
 no acknowledgement; the first binary frame arrives after the tune query.
 

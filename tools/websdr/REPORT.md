@@ -11,6 +11,7 @@ Files in this directory:
 - `waterfall.py`: the waterfall client and CSV writer.
 - `measure_response.py`: the band-noise spectrum measurement. Requires numpy.
 - `test_decoder.py`: the decoder unit test.
+- `test_fm_filter.py`: the FM filter default and query unit test.
 - `testdata/capture.bin`: 12 live websocket messages, 3187 bytes.
 - `testdata/expected.raw`: the same messages decoded by the served websdr-sound.js, 9216 bytes.
 - `PROTOCOL.md`: the protocol notes, so it is not reverse-engineered twice.
@@ -92,6 +93,30 @@ The waterfall connection reconnects independently of the audio connection,
 with the same 10 s to 300 s backoff. A row that arrives before the audio file
 is open is buffered, up to 200 rows, and written when the file opens.
 
+## FM filter and sweep
+
+The Wessex page starts FM at -3 to 3 kHz and its bandwidth buttons widen the
+passband to a hard clamp of -15 to 15 kHz. The recorder asks for the full
+-15 to 15 and now widens any narrower `--lo`/`--hi` request, so the passband
+is always the widest the page allows.
+
+I checked the saved 19:02 recording rather than a live repeat, since GB7WIN
+was not transmitting during this session. The saved audio does contain the
+sweeps: a high resolution spectrogram of 11 to 14 s shows the curved chirp,
+and the audio's spectral centroid swings by more than 1 kHz during the
+carrier bursts. In a fresh 12 s comparison the wide passband gave a centroid
+swing of 667 Hz against 234 Hz for -3 to 3, so the wide passband preserves
+more of the sweep than the page's default. The sweeps appear only while the
+carrier is present, which matches the S-meter: the carrier is present
+19:02:13-19:02:38 and 19:02:54-19:03:18, and absent in between. During the
+absent periods the audio is noise, not a sweep.
+
+The remaining limitation is that the audio is sampled at 8 kHz, so the
+demodulated deviation above 4 kHz is clipped. The waterfall shows the RF
+sweep reaching beyond its 16 kHz span, so part of the sweep is outside the
+audio band by construction. That is a property of the stream, not of the
+recorder.
+
 ## Limitations
 
 - The S-meter dB value is the receiver's raw scale, `raw / 10 - 127`. It is not calibrated in dBm and no correction for the receiver's antenna or front end was applied.
@@ -103,12 +128,12 @@ is open is buffered, up to 200 rows, and written when the file opens.
 
 ## Dependencies
 
-The recorder and the unit test use only the Python 3 standard library. The response measurement needs numpy. Install it with:
+The recorder and the unit tests use only the Python 3 standard library. The response measurement needs numpy. Install it with:
 
     python3 -m pip install numpy
 
-Run the unit test with:
+Run the unit tests with:
 
-    python3 -m unittest test_decoder
+    python3 -m unittest test_decoder test_fm_filter
 
 The capture and expected output are in `testdata/`. The test checks the full 4608-sample output against the served JavaScript decoder, the 8000 Hz sample rate and the final S-meter value.
