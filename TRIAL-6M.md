@@ -1,6 +1,6 @@
 # 6 m trial: Reading to Winchester
 
-Both ends are dedicated to the trial; settings may be changed freely. Winchester may transmit as GB7WIN as the trial requires (Tom, 2026-11-29). Reading transmits only with Tom's say-so. Keep this file current as settings change.
+Both ends are dedicated to the trial; settings may be changed freely. Winchester may transmit as GB7WIN as the trial requires (Tom, 2026-11-29). Reading may transmit as M0LTE as the trial requires (Tom, 2026-11-29). Keep this file current as settings change.
 
 ## Reading (RDG)
 
