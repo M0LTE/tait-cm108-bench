@@ -44,7 +44,7 @@ is a direct port of the audio decoder in `websdr-sound.js`; the code in
 - `0x84`: reset the predictor and emit 128 zero samples.
 - `0x80` + 128 bytes: raw 128-sample A-law block. The server did not use this
   in the capture, but the browser decoder handles it.
-- `0x90` to `0xDF`: compressed audio block. The low nibble of the command
+- `0x90` to `0xDF`: compressed audio block. The high nibble of the command
   gives the block's `v` value: `v = 14 - (cmd >> 4)`.
 - `0x00` to `0x7F`: continuation of a compressed block. The previous `v` is
   reused. The block is 128 samples.

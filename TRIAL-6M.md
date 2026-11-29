@@ -22,7 +22,7 @@ Both ends are dedicated to the trial; settings may be changed freely. Winchester
 
 ## Independent receiver
 
-Wessex WebSDR, http://wessex.hopto.org:8070/ (6 m). Hears Winchester; may hear Reading. Use it to measure Winchester's transmit filter (a WebSDR's own audio filter must be measured out of the result) and as a third record of the trial.
+Wessex WebSDR, http://wessex.hopto.org:8070/ (6 m). Hears Winchester; may hear Reading. Recorder: `tools/websdr/websdr_rec.py` (one connection only; 8 kHz demodulated audio, no IQ; first-sample times to about 0.1 s). Its audio response is flat within about 1.1 dB from 200 to 4000 Hz, so Winchester's transmit filter can be read from it directly up to 4 kHz.
 
 ## Receive audio response (from the hiss, level relative to 1 kHz)
 
