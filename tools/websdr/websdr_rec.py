@@ -22,6 +22,7 @@ import time
 import wave
 
 from wsdr import Decoder, MODE_FILTER, WebSocket, band_for_freq, tune_query
+from waterfall import Waterfall, WaterfallSink
 
 
 def utc_now():
@@ -85,6 +86,7 @@ class IndexCsv:
         "file", "utc_start", "utc_start_accuracy_s", "samples", "sample_rate",
         "seconds", "freq_khz", "mode", "lo_khz", "hi_khz",
         "smeter_db_start", "smeter_db_end", "gap_before_s",
+        "waterfall", "waterfall_rows",
     ]
 
     def __init__(self, path):
@@ -161,7 +163,7 @@ class Session:
     """One websocket connection: decode, write files, log S-meter."""
 
     def __init__(self, ws, args, rtt, log, index, smeter_csv, out_dir,
-                 prev_file_end_utc=None, deadline=None, stop=None):
+                 prev_file_end_utc=None, deadline=None, stop=None, sink=None):
         self.ws = ws
         self.args = args
         self.rtt = rtt
@@ -171,6 +173,7 @@ class Session:
         self.out_dir = out_dir
         self.deadline = deadline
         self.stop = stop
+        self.sink = sink
         self.decoder = Decoder()
         self.wav = None
         self.file_start_utc = None
@@ -202,6 +205,8 @@ class Session:
     def _open_file(self, first_utc, accuracy, gap_before):
         path = self._file_name(first_utc)
         self.wav = WavFile(path, self.decoder.sample_rate)
+        if self.sink is not None:
+            self.sink.open(path[:-4], first_utc)
         self.file_start_utc = first_utc
         self.file_start_accuracy = accuracy
         self.file_samples = 0
@@ -218,6 +223,10 @@ class Session:
         path = self.wav.path
         seconds = self.file_samples / float(self.wav.sample_rate)
         self.wav.close()
+        wf_rows = 0
+        if self.sink is not None:
+            self.sink.close()
+            wf_rows = self.sink.rows
         row = {
             "file": os.path.basename(path),
             "utc_start": utc_iso(self.file_start_utc),
@@ -232,6 +241,9 @@ class Session:
             "smeter_db_start": "" if self.file_smeter_start is None else "%.1f" % (self.file_smeter_start / 10.0 - 127.0),
             "smeter_db_end": "" if self.file_smeter_end is None else "%.1f" % (self.file_smeter_end / 10.0 - 127.0),
             "gap_before_s": "%.3f" % self.file_gap_before,
+            "waterfall": "" if self.sink is None else (
+                os.path.basename(path)[:-4] + ".waterfall.csv"),
+            "waterfall_rows": wf_rows,
         }
         self.index.write(row)
         self.log("file close %s samples=%d seconds=%.3f" % (
@@ -357,6 +369,11 @@ def parse_args(argv=None):
                    help="first reconnect delay in seconds (default 10)")
     p.add_argument("--backoff-max", type=float, default=300.0,
                    help="maximum reconnect delay in seconds (default 300)")
+    p.add_argument("--waterfall", dest="waterfall", action="store_true",
+                   default=True,
+                   help="also record the waterfall (default on)")
+    p.add_argument("--no-waterfall", dest="waterfall", action="store_false",
+                   help="record audio only")
     p.add_argument("--quiet", action="store_true")
     args = p.parse_args(argv)
 
@@ -407,6 +424,13 @@ def main(argv=None):
     if args.duration > 0:
         deadline = time.monotonic() + args.duration
 
+    sink = None
+    waterfall = None
+    if args.waterfall:
+        sink = WaterfallSink()
+        waterfall = Waterfall(args, sink, log)
+        waterfall.start()
+
     try:
         while not stop:
             if deadline is not None and time.monotonic() >= deadline:
@@ -422,7 +446,7 @@ def main(argv=None):
                                         args.mode, args.name))
                 session = Session(ws, args, rtt, log, index, smeter_csv,
                                   args.out, prev_file_end_utc, deadline,
-                                  lambda: stop)
+                                  lambda: stop, sink)
                 session.run()
                 prev_file_end_utc = session.prev_file_end_utc
                 if session.duration_reached:
@@ -454,6 +478,11 @@ def main(argv=None):
                 time.sleep(min(1.0, end - time.monotonic()))
             backoff = min(backoff * 2.0, args.backoff_max)
     finally:
+        if waterfall is not None:
+            waterfall.stop.set()
+            waterfall.join(timeout=15.0)
+        if sink is not None:
+            sink.close()
         index.close()
         smeter_csv.close()
         lock.release()

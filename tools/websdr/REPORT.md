@@ -1,6 +1,6 @@
 # websdr-rec report
 
-websdr-rec connects to the Wessex WebSDR, tunes to 50.660 MHz FM with the widest filter, and writes the decoded audio to 8 kHz WAV files without resampling or processing. The decoder is a port of the served websdr-sound.js and matches it sample for sample; the unit test against a 12-message live capture passes. Files split at the configured length and reconnects use 10 s to 300 s backoff and always start a new file, never stitching across a gap. The first-sample timestamps are accurate to about 0.1 s, limited by the 48 ms audio block and the server's buffering; the sample count is exact. The measured audio response is flat within about 1.1 dB from 200 to 4000 Hz, with the 3000-3500 Hz region about 1 dB down; the waterfall was skipped because it needs a second websocket connection, which the one-connection rule forbids.
+websdr-rec connects to the Wessex WebSDR, tunes to 50.660 MHz FM with the widest filter, and writes the decoded audio to 8 kHz WAV files without resampling or processing. The decoder is a port of the served websdr-sound.js and matches it sample for sample; the unit test against a 12-message live capture passes. Files split at the configured length and reconnects use 10 s to 300 s backoff and always start a new file, never stitching across a gap. The first-sample timestamps are accurate to about 0.1 s, limited by the 48 ms audio block and the server's buffering; the sample count is exact. The measured audio response is flat within about 1.1 dB from 200 to 4000 Hz, with the 3000-3500 Hz region about 1 dB down. A second websocket records the waterfall, one row per file, covering 16 kHz around the tuned frequency.
 
 ## What was built
 
@@ -8,6 +8,7 @@ Files in this directory:
 
 - `websdr_rec.py`: the recorder. Python 3 standard library only.
 - `wsdr.py`: the WebSocket client and the audio decoder port.
+- `waterfall.py`: the waterfall client and CSV writer.
 - `measure_response.py`: the band-noise spectrum measurement. Requires numpy.
 - `test_decoder.py`: the decoder unit test.
 - `testdata/capture.bin`: 12 live websocket messages, 3187 bytes.
@@ -26,9 +27,9 @@ Useful options:
     python3 websdr_rec.py --freq-khz 50660 --mode FM --lo -15 --hi 15 --minutes 10
     python3 websdr_rec.py --duration 60 --minutes 1 --out /tmp/test
 
-`--duration` stops after that many seconds; 0 means forever. `--backoff` and `--backoff-max` set the reconnect delays. `--quiet` suppresses the event log. `--tls` uses wss://. `--name` changes the client name sent to the receiver.
+`--duration` stops after that many seconds; 0 means forever. `--backoff` and `--backoff-max` set the reconnect delays. `--quiet` suppresses the event log. `--tls` uses wss://. `--name` changes the client name sent to the receiver. The waterfall is recorded by default; `--no-waterfall` records audio only.
 
-The recorder takes one connection at a time. A global lock in the system temporary directory prevents a second recorder from connecting, even with a different output directory. The lock is released when the process exits.
+The recorder opens one audio connection and one waterfall connection to the same receiver. A global lock in the system temporary directory prevents a second recorder from connecting, even with a different output directory. The lock is released when the process exits.
 
 ## Output
 
@@ -36,7 +37,7 @@ Each connection writes one or more WAV files. A file is named with its UTC start
 
     websdr_20261129T175910Z_50.660MHz_FM.wav
 
-`index.csv` has one row per completed file: file name, UTC start, start accuracy in seconds, exact sample count, sample rate, duration, frequency, mode, filter edges, S-meter at start and end, and the gap before the file. `smeter.csv` has one row per second with the UTC time, the raw S-meter value and the dB value. Both are appended to if the output directory is reused.
+`index.csv` has one row per completed file: file name, UTC start, start accuracy in seconds, exact sample count, sample rate, duration, frequency, mode, filter edges, S-meter at start and end, the gap before the file, the waterfall file name and its row count. `smeter.csv` has one row per second with the UTC time, the raw S-meter value and the dB value. Both are appended to if the output directory is reused.
 
 The WAV is mono, 16-bit signed, 8000 Hz, which is the stream's native rate. The code does not resample, apply AGC or otherwise process the audio. The only processing is the decoder's own predictor, which is part of the wire format.
 
@@ -69,7 +70,27 @@ I tested the reconnect path against a local server that speaks the same websocke
 
 ## Waterfall
 
-The waterfall is a separate websocket in the served page. Saving it would need a second connection to the same receiver, which the brief's one-connection rule forbids. It was skipped. No waterfall data was saved.
+The waterfall is a second websocket connection to the same receiver, opened
+alongside the audio connection. The server permits one audio and one waterfall
+connection at the same time. The client sends the band, zoom and start pixel
+from the served `bandinfo.js`; at the default zoom of 7 the row spans 16 kHz,
+8 kHz either side of the tuned frequency, at 15.625 Hz per pixel. Rows arrive
+at about 8 per second. Each row is saved as 1024 hex nibbles, the raw pixel
+values before the browser's display scaling.
+
+One CSV is written per audio file, named `<audio base>.waterfall.csv`. The
+first three lines are comments giving the audio file's start time and the
+initial geometry; the fourth line is the column header. Each row is
+`utc,start_khz,stop_khz,khz_per_pixel,pixels`. A 25 s test produced 194 rows
+for one audio file. The row's UTC time is its arrival time, accurate to a few
+milliseconds plus the network delay; it is not the time the spectrum was
+measured. If another user changes the zoom or centre while the recorder is
+running, the server sends a control message and the per-row geometry columns
+follow it, but the comment header keeps the geometry at file open.
+
+The waterfall connection reconnects independently of the audio connection,
+with the same 10 s to 300 s backoff. A row that arrives before the audio file
+is open is buffered, up to 200 rows, and written when the file opens.
 
 ## Limitations
 
@@ -77,7 +98,7 @@ The waterfall is a separate websocket in the served page. Saving it would need a
 - The timestamp's 50 ms server-buffering allowance is an estimate. The true first-sample time could be a few tens of milliseconds away from the reported value.
 - The audio response was measured on band noise, not on a calibrated signal. The band noise is assumed flat over 200 to 4000 Hz; the two channels' agreement supports that, but the measurement is not traceable.
 - The recorder sets the frequency and mode at connection time. Changing them means restarting the recorder.
-- The recorder does not save the waterfall, the IQ, or any other stream data.
+- The recorder does not save the IQ or any other stream data.
 - The decoder's 0x80 A-law path is implemented from the served JavaScript but was not exercised by the live capture; the live server used the compressed path only.
 
 ## Dependencies

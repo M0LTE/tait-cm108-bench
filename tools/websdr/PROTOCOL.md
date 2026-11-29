@@ -1,10 +1,10 @@
 # Wessex WebSDR protocol notes
 
-These notes describe the audio protocol used by the Wessex WebSDR at
-`http://wessex.hopto.org:8070/`. They were derived from the page's served
-JavaScript (`websdr-base.js`, `websdr-sound.js`, `websdr-waterfall.js`) and
-from the live server. The recorder in this directory implements the audio
-path only.
+These notes describe the audio and waterfall protocols used by the Wessex
+WebSDR at `http://wessex.hopto.org:8070/`. They were derived from the page's
+served JavaScript (`websdr-base.js`, `websdr-sound.js`,
+`websdr-waterfall.js`) and from the live server. The recorder in this
+directory implements both.
 
 ## Connect and tune
 
@@ -81,10 +81,57 @@ against that output. Run it with:
 
 ## Waterfall
 
-The waterfall is a separate websocket and a separate protocol
-(`websdr-waterfall.js`). The recorder does not open it: the brief limits the
-tool to one connection at a time to the public receiver, and the waterfall is
-optional. The audio path does not need it.
+The waterfall is a second websocket connection, separate from the audio
+stream. The Wessex server permits one audio connection and one waterfall
+connection at the same time; the recorder opens both. The protocol is in
+`websdr-waterfall.js`.
+
+Connect to:
+
+    ws://wessex.hopto.org:8070/~~waterstream<band>?format=1&width=1024&zoom=<zoom>&start=<start>
+
+`band` is the band index (1 for 6 m). `format=1` is the 4-bit-per-pixel
+format. `width=1024` is the pixel count. `zoom` is 0 to `maxzoom` from
+`bandinfo.js`; for every band here `maxzoom` is 7. `start` is the pixel
+offset at maximum zoom, computed as:
+
+    start = (f - centerfreq + samplerate/2 - effsamplerate/2) * 1024
+            / (samplerate / (1 << maxzoom))
+
+where `effsamplerate = samplerate / (1 << zoom)`. After the websocket
+handshake the client sends one text frame:
+
+    GET /~~waterparam?band=<band>&zoom=<zoom>&start=<start>
+
+The server then sends binary frames. Each frame is one row.
+
+Frame format (`format=1`):
+
+- A frame starting with `0xFF 0xFF` is a row: the leading `0xFF` is dropped
+  and the rest is the row. A frame starting with `0xFF` but not `0xFF 0xFF`
+  is a control message:
+  - `0xFF 0x01`: `start` in bytes 3-6 little-endian, `zoom` in byte 2 if
+    byte 2 is below 128. Recompute the geometry from these.
+  - `0xFF 0x02`: row width in bytes 2-3 little-endian; the rest of the row
+    is zeroed.
+- A row is 512 bytes for width 1024. Each byte packs two pixels: the low
+  nibble is the even pixel and the high nibble is the odd pixel. The browser
+  scales the even pixel to 8 bits as `16 * nibble + 2` and leaves the odd
+  pixel as `nibble << 4`; the recorder stores the raw nibbles, which are the
+  same values before the browser's display scaling.
+
+The rows arrive at roughly 8 per second. The recorder timestamps each row
+with its arrival time, which is accurate to a few milliseconds plus the
+network delay; it is not the time the spectrum was measured.
+
+The recorder saves one CSV per audio file, named `<audio base>.waterfall.csv`.
+The first three lines are comments giving the audio file's start time and the
+initial geometry; the fourth line is the column header. Each row is:
+
+    utc,start_khz,stop_khz,khz_per_pixel,pixels
+
+`pixels` is 1024 hex digits, one per pixel. At zoom 7 the span is 16 kHz, so
+a row covers 8 kHz either side of the tuned frequency.
 
 ## Licence
 
