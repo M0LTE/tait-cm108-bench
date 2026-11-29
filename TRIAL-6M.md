@@ -36,3 +36,4 @@ RDG passes about 300 to 2600 Hz with steep edges. WIN slopes down about 6 dB an 
 ## Log
 
 - 2026-11-29: both ends checked receive-only. CAT working at RDG. AGC off both ends, WIN monitor path muted. No transmission yet.
+- 2026-11-29 18:38-18:42 UTC: first transmissions, WIN only (GB7WIN, CM108 GPIO3 PTT, 10 s key-ups: 1 kHz tone, 150-5000 Hz sweep, Morse ID; drive -20, -12, -6, -3 dBFS). WebSDR: carrier about 12 dB over its noise (S-meter -85 to -73 dB), tone faint (24 to 30 dB over the audio noise at -12 to -3 dBFS drive), so WIN is under-deviated and weak at the WebSDR. RDG: nothing at all, S-meter 0 throughout and no quieting in the audio. RDG cannot key yet: /dev/hidraw0 is root-only and sudo needs a password.
