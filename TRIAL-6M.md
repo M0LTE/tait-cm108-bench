@@ -75,7 +75,7 @@ Before and after each run the PTT line was forced low with the CM108 HID report 
 
 Neither log has a hiss-floor line. The station reads its floor from 10 to 16 kHz; measured from the first 20 s of each recording, that band carries -84.2 dBFS rms at Reading and -85.2 dBFS rms at Winchester. The library trusts a floor only at -46 dBFS or above, so no floor is announced and the audio carrier sense does not run at either end. That is what the measured receive curves predicted. The detector still printed occasional `Channel busy: a signal is being checked` and `Nothing came of the signal checked` lines from noise; none was a burst.
 
-Reading's recording is 43 dB below the -29 dBFS hiss in the notes above, with Mic capture at 12 (0 dB, on), Mic playback off and AGC off. Something between the radio and the card is quiet: the radio's data output, its squelch, or the lead. Nothing was changed; it is worth checking before the first transmission. Winchester's -33 dBFS matches its notes.
+Reading's recording is 43 dB below the -29 dBFS hiss in the notes above, with Mic capture at 12 (0 dB, on), Mic playback off and AGC off. That was the FT-450D being off: it was powered on at 22:45 UTC the same evening (see the log) and the item 6 check read -28.7 dBFS, matching its notes. Winchester's -33 dBFS matches its notes.
 
 Recordings and logs are at `/var/tmp/pdn-ofdm/{rdg,win}-rx.{wav,log}` (12 MB each, 48 kHz mono).
 
@@ -109,9 +109,43 @@ pdn-ofdm call --device plughw:CARD=Device,DEV=0 --ptt cm108:/dev/hidraw0:3 --cal
 
 Either end can take either role; the callsigns are the link addresses. `cm108:/dev/hidrawN` alone means GPIO3, and `:3` is added to say so. The tool writes the five-byte C-Media report {report-id 0, 0, io-data, io-mask, 0} to hidraw, with mask 4 for GPIO3, and de-asserts the pin when it opens the device and when it exits. It can key a CM108 on GPIO3 as it stands; no change was needed.
 
+### The rate ladder (item 6)
+
+The tool was rebuilt from pdn-soundmodem branch `lane-a-formats` at `7433c022` (PR #994), library M0LTE.OfdmFm 0.3.14, on precision3660-wsl with the same publish command, and installed at both ends by the update procedure above (`BUILD.txt` names the branch, commit and library). `pdn-ofdm --version` prints `pdn-ofdm 0.0.0-dev, M0LTE.OfdmFm 0.3.14` on both.
+
+The ladder is listed with:
+
+```sh
+pdn-ofdm formats --size 64
+```
+
+which prints every standard format, slowest first, with its number, band top, rate and the airtime of a 64-byte datagram, and ends:
+
+```
+A 2 kHz band (top 2000 Hz or lower) takes formats 160 to 255.
+A 3 kHz band (top 3000 Hz or lower) takes formats 128 to 255.
+```
+
+The receiving end passes about 300 to 2600 Hz, so formats 160 to 255 (the 2 kHz band and below) are the ones it can hear; a 3 kHz format's top carriers sit in the roll-off above 2600 Hz.
+
+One rung at a time, Winchester transmitting and Reading listening, no `--txdelay`:
+
+```sh
+# Reading
+pdn-ofdm listen --device plughw:CARD=Device,DEV=0 --call M0LTE-1 --detail --record /var/tmp/pdn-ofdm/rdg-ladder.wav
+
+# Winchester, once per rung, N from the listing
+pdn-ofdm send --device plughw:CARD=Device,DEV=0 --ptt cm108:/dev/hidraw2:3 --call GB7WIN-1 --to M0LTE-1 --format N --detail --record /var/tmp/pdn-ofdm/win-ladder-N.wav "ladder N"
+```
+
+`send --format N` puts the datagram in format N whatever the link knows. With no reports coming back the address is not located, so the burst goes to everyone with a For item naming M0LTE-1; Reading's station decodes it like any other and prints the datagram. A number outside 0 to 255 is refused. The identification before it is unchanged and goes at the first-contact format.
+
+Receive-only check at both ends for this build: `--version`, the formats listing, and 90 s of `listen` with recording, no `--ptt`, the PTT line forced low with the GPIO3 report before and after. Occupancy was 0% throughout and nothing was transmitted. Reading's recording was -28.7 dBFS rms and Winchester's -33.1; the 10 to 16 kHz band is still -81.5 and -85.5 dBFS, so no hiss floor is announced and audio carrier sense still does not run at either end.
+
 ## Log
 
 - 2026-11-29: both ends checked receive-only. CAT working at RDG. AGC off both ends, WIN monitor path muted. No transmission yet.
 - 2026-11-29 18:38-18:42 UTC: first transmissions, WIN only (GB7WIN, CM108 GPIO3 PTT, 10 s key-ups: 1 kHz tone, 150-5000 Hz sweep, Morse ID; drive -20, -12, -6, -3 dBFS). WebSDR: carrier about 12 dB over its noise (S-meter -85 to -73 dB), tone faint (24 to 30 dB over the audio noise at -12 to -3 dBFS drive), so WIN is under-deviated and weak at the WebSDR. RDG: nothing at all, S-meter 0 throughout and no quieting in the audio. RDG cannot key yet: /dev/hidraw0 is root-only and sudo needs a password.
 - 2026-11-30: pdn-ofdm installed on both Pis from main a24b23ed (library 0.3.13), receive-only check at both ends, no transmission. RDG /dev/hidraw0 is now writable by the audio group and sudo is passwordless. RDG's receive audio is 43 dB below its notes; see above.
 - 2026-11-30 22:45-22:49 UTC: first modem traffic, one way WIN to RDG. FT-450D had been off (CAT answered `PS0;`); powered on over CAT with `PS1;` twice (first wakes it). GB7WIN-1 ran `pdn-ofdm send` ten times (each a cold start: identification, Morse ID, one 26 or 27 byte datagram at the first-contact format, 0.25 kbit/s, 2.07 s on air), 12 s apart. M0LTE-1 `pdn-ofdm listen`, receive only: identification heard, **10 of 10 datagrams received**, signal 7 to 8 dB; the receiver's estimate put the path good for 2.09 kbit/s. Logs and recordings: `/var/tmp/pdn-ofdm/{rdg,win}-1way.*` on the Pis; WebSDR copy on the supervising machine under `/tmp/trialtx/websdr-1way`.
+- 2026-11-30 23:41 UTC: item 6 build installed on both Pis (branch lane-a-formats 7433c022, library 0.3.14), receive-only check at both ends, no transmission. RDG audio back at -28.7 dBFS with the FT-450D on; the formats listing and `send --format N` are ready for a one-way ladder.
