@@ -33,7 +33,84 @@ Wessex WebSDR, http://wessex.hopto.org:8070/ (6 m). Hears Winchester; may hear R
 
 RDG passes about 300 to 2600 Hz with steep edges. WIN slopes down about 6 dB an octave. Neither passes hiss above 10 kHz, so the modem's carrier sense from the audio does not work at either end; detection (and, at RDG, CAT) are what is left. The modem adapting to this is pdn-soundmodem#886 (lane A item 3).
 
+## pdn-ofdm on the trial Pis
+
+Built on precision3660-wsl from pdn-soundmodem main at `a24b23ed` ("Move to library 0.3.13", M0LTE.OfdmFm 0.3.13):
+
+```sh
+dotnet publish tools/Packet.SoundModem.OfdmFmTool -c Release -r linux-arm64 --self-contained true -p:PublishReadyToRun=true
+```
+
+The publish was packed once as `pdn-ofdm-0.3.13-a24b23ed-linux-arm64.tar.gz` (41,832,787 bytes, sha256 `2be898768c7db270e21ef5227d44ebde873844489bb669f46acd7c8162fd1993`) and copied once to each Pi.
+
+Both ends are installed the same way:
+
+- `/opt/pdn-ofdm/` holds the published files and a `BUILD.txt` naming the source commit, the library version and the publish command.
+- `/usr/local/bin/pdn-ofdm` is a symlink to `/opt/pdn-ofdm/pdn-ofdm`.
+- `pdn-ofdm --version` prints `pdn-ofdm 0.0.0-dev, M0LTE.OfdmFm 0.3.13` on both. The tool's own version is the repository default; `BUILD.txt` is what names the build.
+
+To update it, publish again from the commit wanted, make the tarball, copy it to the Pi once, then:
+
+```sh
+sudo mkdir /opt/pdn-ofdm.new
+sudo tar -xzf pdn-ofdm-<version>-<commit>-linux-arm64.tar.gz -C /opt/pdn-ofdm.new
+sudo mv /opt/pdn-ofdm /opt/pdn-ofdm.old
+sudo mv /opt/pdn-ofdm.new /opt/pdn-ofdm
+sudo rm -rf /opt/pdn-ofdm.old
+```
+
+The symlink stays as it is. Nothing else on either Pi was changed.
+
+### Receive-only check
+
+Before and after each run the PTT line was forced low with the CM108 HID report for GPIO3: `python3 -c "open('/dev/hidrawN','wb',buffering=0).write(bytes([0,0,0,4,0]))"` with N = 0 at Reading, 2 at Winchester. No command used `--ptt`, so the tool opened no PTT and the channel refused every transmission.
+
+| | Reading | Winchester |
+|---|---|---|
+| command | `pdn-ofdm listen --device plughw:CARD=Device,DEV=0 --call M0LTE-1 --detail --record /var/tmp/pdn-ofdm/rdg-rx.wav` | the same with `--call GB7WIN-1` and `/var/tmp/pdn-ofdm/win-rx.wav` |
+| card opened | `plughw:CARD=Device,DEV=0`, 48 kHz, AGC off | same |
+| run | 2 min 4 s | 2 min 4 s |
+| occupancy | 0% busy, 0% own, 0% others, 0% unreadable | same |
+| recorded audio | -71.7 dBFS rms, -56.9 dBFS peak | -33.0 dBFS rms, -22.0 dBFS peak |
+
+Neither log has a hiss-floor line. The station reads its floor from 10 to 16 kHz; measured from the first 20 s of each recording, that band carries -84.2 dBFS rms at Reading and -85.2 dBFS rms at Winchester. The library trusts a floor only at -46 dBFS or above, so no floor is announced and the audio carrier sense does not run at either end. That is what the measured receive curves predicted. The detector still printed occasional `Channel busy: a signal is being checked` and `Nothing came of the signal checked` lines from noise; none was a burst.
+
+Reading's recording is 43 dB below the -29 dBFS hiss in the notes above, with Mic capture at 12 (0 dB, on), Mic playback off and AGC off. Something between the radio and the card is quiet: the radio's data output, its squelch, or the lead. Nothing was changed; it is worth checking before the first transmission. Winchester's -33 dBFS matches its notes.
+
+Recordings and logs are at `/var/tmp/pdn-ofdm/{rdg,win}-rx.{wav,log}` (12 MB each, 48 kHz mono).
+
+### Commands that can key the transmitter
+
+`send`, `ping`, `call` and `answer` always transmit and refuse without `--ptt`. `listen --ptt` answers pings. `listen` without `--ptt` is receive-only: the tool never opens a PTT and the channel refuses every transmission. `--txdelay` only sets silence before a burst when transmitting. `--carrier tait:DEVICE` asks a Tait's control port for carrier changes and sends nothing else; it is not used here.
+
+### The runs
+
+No `--txdelay`: the host lead-in is the default 0, on top of the renderer's own 88 ms.
+
+Ping, Reading to Winchester:
+
+```sh
+# Reading
+pdn-ofdm ping --device plughw:CARD=Device,DEV=0 --ptt cm108:/dev/hidraw0:3 --call M0LTE-1 --to GB7WIN-1 --count 10 --size 32 --detail --record /var/tmp/pdn-ofdm/rdg-ping.wav
+
+# Winchester
+pdn-ofdm listen --device plughw:CARD=Device,DEV=0 --ptt cm108:/dev/hidraw2:3 --call GB7WIN-1 --detail --record /var/tmp/pdn-ofdm/win-ping.wav
+```
+
+AX.25, Winchester answering and Reading calling for 20,000 bytes:
+
+```sh
+# Winchester
+pdn-ofdm answer --device plughw:CARD=Device,DEV=0 --ptt cm108:/dev/hidraw2:3 --call GB7WIN-1 --once --detail --record /var/tmp/pdn-ofdm/win-ax25.wav
+
+# Reading
+pdn-ofdm call --device plughw:CARD=Device,DEV=0 --ptt cm108:/dev/hidraw0:3 --call M0LTE-1 --to GB7WIN-1 --get 20000 --detail --record /var/tmp/pdn-ofdm/rdg-ax25.wav
+```
+
+Either end can take either role; the callsigns are the link addresses. `cm108:/dev/hidrawN` alone means GPIO3, and `:3` is added to say so. The tool writes the five-byte C-Media report {report-id 0, 0, io-data, io-mask, 0} to hidraw, with mask 4 for GPIO3, and de-asserts the pin when it opens the device and when it exits. It can key a CM108 on GPIO3 as it stands; no change was needed.
+
 ## Log
 
 - 2026-11-29: both ends checked receive-only. CAT working at RDG. AGC off both ends, WIN monitor path muted. No transmission yet.
 - 2026-11-29 18:38-18:42 UTC: first transmissions, WIN only (GB7WIN, CM108 GPIO3 PTT, 10 s key-ups: 1 kHz tone, 150-5000 Hz sweep, Morse ID; drive -20, -12, -6, -3 dBFS). WebSDR: carrier about 12 dB over its noise (S-meter -85 to -73 dB), tone faint (24 to 30 dB over the audio noise at -12 to -3 dBFS drive), so WIN is under-deviated and weak at the WebSDR. RDG: nothing at all, S-meter 0 throughout and no quieting in the audio. RDG cannot key yet: /dev/hidraw0 is root-only and sudo needs a password.
+- 2026-11-30: pdn-ofdm installed on both Pis from main a24b23ed (library 0.3.13), receive-only check at both ends, no transmission. RDG /dev/hidraw0 is now writable by the audio group and sudo is passwordless. RDG's receive audio is 43 dB below its notes; see above.
