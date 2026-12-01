@@ -142,6 +142,50 @@ pdn-ofdm send --device plughw:CARD=Device,DEV=0 --ptt cm108:/dev/hidraw2:3 --cal
 
 Receive-only check at both ends for this build: `--version`, the formats listing, and 90 s of `listen` with recording, no `--ptt`, the PTT line forced low with the GPIO3 report before and after. Occupancy was 0% throughout and nothing was transmitted. Reading's recording was -28.7 dBFS rms and Winchester's -33.1; the 10 to 16 kHz band is still -81.5 and -85.5 dBFS, so no hiss floor is announced and audio carrier sense still does not run at either end.
 
+## Analysis of 2026-11-30
+
+The recordings were replayed offline on precision3660-wsl through the library's `BenchRecording` (`SM_BENCH_WAV`, library 0.3.14); the WebSDR sweep was measured on the supervising machine. Nothing was transmitted and neither Pi was changed. Reading's ladder recording is 1193 s; its WAV header had not been finalised when it was copied (the listener was still running), so the copy's header was repaired before replay. The audio is intact.
+
+### Winchester's transmit response
+
+The WebSDR sweep recording (`websdr_20261129T190208Z_50.660MHz_FM.wav`) holds two key-ups, 19:02:13-19:02:38 and 19:02:54-19:03:18 UTC, five log sweeps each from about 160 to 4000 Hz. Ten sweeps were folded; each frequency's level is the median, relative to 1 kHz, with the analysis's own chirp bias removed by running a synthetic sweep of the same law through the same process:
+
+| Hz | 200 | 300 | 500 | 1000 | 1500 | 2000 | 2500 | 3000 | 3500 | 4000 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| WIN TX | +1.7 | +1.1 | +0.7 | 0 | -0.5 | -0.3 | -0.6 | -1.0 | -2.0 | -2.0 |
+
+The sweep is 16 dB above the local noise at 1 kHz and 9 to 10 dB at 3 to 4 kHz, and the ten sweeps agree within 0.1 to 0.4 dB at each frequency. The WebSDR's audio response is flat within 1.1 dB to 4 kHz, so the row is Winchester's transmit response up to 4 kHz: flat to 2 kHz, 1 dB down at 3 kHz and 2 dB at 4 kHz. The uncertainty is about 1 dB to 2.5 kHz and 2 dB at 3.5 to 4 kHz. The under-deviation seen at the WebSDR is a level matter, not a filter one. The transmitter's spectrum is the same for every ladder format: the WebSDR's 0.25 to 2 kHz buckets for 174, 175, 176 and 180 agree within 2 dB.
+
+### The ladder replay
+
+All 17 bursts in `rdg-ladder.wav` (16 datagrams and one identification) were found and their headers read. Eleven datagrams decoded; the five failures were both 176s, both 180s and the second 175. The send order was 160, 164, 168, 172, 176, 180, 174, 175, not ladder order. The replay is `/home/tf/trialtx-7/ladder/rdg-ladder.busy.txt` (stock diagnostic) and `rdg-ladder.wav.calls.txt` (per-carrier qualities) on precision3660-wsl. The per-carrier figures come from a local harness that plays the same recording through a `Station` and reads each burst's quality from the adaptation hook; it is not checked in.
+
+| format | kbit/s | decoded | signal dB | margin dB | 0.5-1 kHz | 1-1.5 kHz | 1.5-2 kHz | recommended after |
+|---|---|---|---|---|---|---|---|---|
+| 160 | 0.35 | 2/2 | 4.1 to 4.4 | 14.2 to 14.4 | -4.6 | -8.9 | -11.2 | 209 |
+| 164 | 0.57 | 2/2 | 4.6 to 5.0 | 11.1 to 11.7 | -3.9 | -8.6 | -10.9 | 209/210 |
+| 168 | 0.94 | 2/2 | 4.3 to 4.5 | 8.8 to 9.1 | -4.8 | -8.2 | -11.2 | 209 |
+| 172 | 1.55 | 2/2 | 4.6 to 5.2 | 5.8 to 6.2 | -3.8 | -8.2 | -10.9 | 209/210 |
+| 174 | 1.98 | 2/2 | 4.6 to 4.8 | 3.8 to 4.2 | -4.1 | -8.0 | -11.5 | 209/210 |
+| 175 | 2.24 | 1/2 | 5.3 / -2.2* | 3.1 / -2.3* | -4.3 / -10.6* | -7.9 / -14.2* | -9.9 / -14.6* | 210 / 235 |
+| 176 | 2.54 | 0/2 | -2.4 to -2.8* | -3.8 to -4.2* | -10.7* | -13.4* | -15.8* | 198 |
+| 180 | 4.17 | 0/2 | -1.9 to -2.1* | -6.9 to -7.0* | -10.1* | -11.8* | -16.2* | 199/236 |
+| 192 (ID) | 0.25 | 1/1 | 7.2 | 16.9 | -4.5 | -8.6 | -11.7 | 209 |
+
+`*` measured from the opening only, which reads 4 to 5 dB low (below).
+
+The ceiling is 174 (1.98 kbit/s). 175 (2.24) is marginal: one try decoded with 3.1 dB margin, the other failed. 176 (2.54) failed both, its opening-only margin -3.8 to -4.2 dB; 180 (4.17, 16-QAM) failed both at -6.9 to -7.0 dB. This is not the detector or the opening being missed: every burst was found and every header read. It is not the transmitter either: at the WebSDR every ladder burst is -17.5 to -17.7 dB rms against a quieted noise of about -24.5 dB, and the 0.25 to 2 kHz spectrum of 174, 175, 176 and 180 agrees within 2 dB.
+
+The 2 kHz top is not the filter edge. Reading's receive response is flat to 2 kHz (+2 dB at 2 kHz in the hiss table), and Winchester's transmit response is flat to 2 kHz (above). What the per-carrier quality shows is a path tilt: on every burst the 0.5 to 1 kHz carriers are about -4 dB, 1 to 1.5 kHz about -8 dB and 1.5 to 2 kHz about -11 dB, a 7 to 8 dB slope. The 1.5 kHz band avoids the weakest quarter, and that is why the library's own recommendation after the 174 successes is 209/210 (1.5 kHz, 2.09/2.37 kbit/s). On the same 174 burst the margin is 4.2 dB for 174 and 4.7 dB for 209; on the 175 success it is 3.1 for 175 and 4.4 for 209. The 1.5 kHz band is worth about 1 dB at the same rate and moves the usable ceiling from 1.98 to 2.09 to 2.37 kbit/s. The 3 kHz band would not help: on the failed bursts 139 (2.13 kbit/s, 3 kHz) is 0.5 to 1.9 dB worse than 209, Reading is 7 dB down at 2.5 kHz and 32 dB down at 3 kHz, and the 3 kHz opening is one training symbol, inside the ramp below.
+
+The one surprise is the opening measurement. On every burst that decoded, the same capture's opening-only quality is 3.0 to 6.1 dB below its payload quality (2 kHz openings 4.3 to 6.1 dB, the 1.5 kHz opening 3.0 dB). The cause is Reading's receive audio: the first four symbols of every burst are ramped, symbol rms -40, -39, -37 and -34.5 dB against a steady -33.5 dB. The 2 kHz opening is five symbols and averages the ramp; the 1.5 kHz opening is nine, so it is less affected. For the 2 kHz formats the payload starts at symbol five, at full level, so this is not why the payloads fail: a clean-burst bench with the measured ramp (32 seeds) puts the 50% decode point at about 3.0/3.7/4.7 dB for 174/175/176 without the ramp and 3.3/3.9/5.0 with it, about 0.3 dB. The formats are 1 to 1.7 dB apart; the failing ones are 1 to 2 dB short of what their formats need, plain SNR at the coding threshold, with the path tilt deciding the 1.5 kHz band.
+
+The ramp does break the failure response. A failed burst's signal and margin are measured from the ramped opening, so they read 4 to 5 dB low, and the 3 dB CoarseDb deduction makes the estimate 7 to 8 dB below the payload. One failed 176 turns the recommendation into 198 (0.54 kbit/s), one failed 175 into 235 (0.60), although 174 was decoding with 3.8 to 4.2 dB margin seconds earlier. Issue #995 records this; the suggested fix is to measure the opening from the header symbols (past the ramp) or not to apply the coarse deduction to a short opening.
+
+The first one-way recording is the control: 10 of 10 datagrams at 192 (0.25 kbit/s) decoded, signal 7.0 to 7.6 dB, margin 16.6 to 17.3 dB. The first-contact format is safe on this path.
+
+What the modem should take from this: (1) at a given rate the 1.5 kHz band is worth about 1 dB on this path, and the 2 kHz band's top 500 Hz should be avoided when a 1.5 kHz rung can carry the rate; (2) an opening-only measurement of a failed burst is not a path measurement on a receiver that ramps, and the header symbols, not the training symbols, are the ones past the attack; (3) the 3 kHz band is unusable while Reading's receive filter stops at about 2.6 kHz, which the band learning (#886) should record; (4) the 2 kHz opening's three training symbols are all inside the ramp, so its channel estimate is made from low symbols; a longer training, or an estimate that includes the header, would make it less dependent on the receiver's attack.
+
 ## Log
 
 - 2026-11-29: both ends checked receive-only. CAT working at RDG. AGC off both ends, WIN monitor path muted. No transmission yet.
