@@ -16,7 +16,7 @@ Both ends are dedicated to the trial; settings may be changed freely. Winchester
 - Host: `ssh gb7win` (`pi@10.0.108.99`, dedicated key; internet 10/1 Mbit/s, keep transfers small). Debian 12 arm64, 8 GB, NVMe.
 - Radio: Alinco on 6 m. Control interfaces: MCP2221 `gb7win-6m` (this trial) and `gb7win-2m-ext` (not ours: never touch).
 - Sound card: CM108 (card `Device`), `/dev/hidraw2`.
-- Mixer (stored with `alsactl store`): AGC off, Mic capture 12 (0 dB), Mic playback muted (it was at full volume, which fed received audio straight to the transmit output), Speaker 37 (100%, transmit level not yet set).
+- Mixer (stored with `alsactl store`): AGC off, Mic capture 0 (-12 dB, since 2026-12-02: the receive audio came up about 25 dB after the site visit; was 12, 0 dB), Mic playback muted (it was at full volume, which fed received audio straight to the transmit output), Speaker 37 (100%, transmit level not yet set).
 - Receive audio, no signal: hiss about -33 dBFS rms.
 - Other services on the box (mosquitto, nginx, temps, watchdog) are left alone.
 
