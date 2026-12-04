@@ -65,6 +65,32 @@ sudo rm -rf /opt/pdn-ofdm.old
 
 The symlink stays as it is. Nothing else on either Pi was changed.
 
+### Moving to the package (not done yet)
+
+`pdn-ofdm` is being packaged as a .deb for arm64 and amd64, built on a release tag and published beside `pdn-soundmodem` in the packet-net apt repository. Releases are Tom's. Until a release carries `pdn-ofdm_<version>_arm64.deb`, the tarball procedure above still applies.
+
+When it does, each Pi moves to apt in one pass. The package installs `/usr/bin/pdn-ofdm` as a symlink into `/usr/lib/pdn-ofdm/`, so the old manual install has to go first: `/usr/local/bin` comes before `/usr/bin` in PATH, and the old symlink would keep the tarball's binary in front of the package's.
+
+On each Pi, once:
+
+```sh
+sudo rm /usr/local/bin/pdn-ofdm
+sudo rm -rf /opt/pdn-ofdm
+```
+
+Then the repository, if the Pi does not already have it for pdn-soundmodem:
+
+```sh
+curl -fsSL https://packet-net.github.io/apt/pubkey.asc | sudo gpg --dearmor -o /usr/share/keyrings/packet-net.gpg
+echo "deb [signed-by=/usr/share/keyrings/packet-net.gpg] https://packet-net.github.io/apt ./" | sudo tee /etc/apt/sources.list.d/packet-net.list
+sudo apt update
+sudo apt install pdn-ofdm
+```
+
+`command -v pdn-ofdm` should then print `/usr/bin/pdn-ofdm`, and `pdn-ofdm --version` should print the tool version and the library version, the same library `/usr/lib/pdn-ofdm/BUILD.txt` names. From then on `sudo apt update && sudo apt upgrade` updates it with everything else.
+
+The package has no service, no config file and no system user, so the command lines below and the PTT forcing do not change; only the path does. Nothing has been installed on either Pi from the package yet.
+
 ### Receive-only check
 
 Before and after each run the PTT line was forced low with the CM108 HID report for GPIO3: `python3 -c "open('/dev/hidrawN','wb',buffering=0).write(bytes([0,0,0,4,0]))"` with N = 0 at Reading, 2 at Winchester. No command used `--ptt`, so the tool opened no PTT and the channel refused every transmission.
